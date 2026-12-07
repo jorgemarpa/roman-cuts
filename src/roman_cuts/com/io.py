@@ -3,6 +3,7 @@ roman_cutouts.io
 ~~~~~~~~~~~~~~~~
 Platform detection and ASDF file-opening helpers.
 """
+
 import logging
 import os
 import socket
@@ -15,6 +16,9 @@ import fsspec
 import pandas as pd
 import requests
 import s3fs
+from astropy.utils.exceptions import AstropyDeprecationWarning
+
+warnings.filterwarnings("ignore", category=AstropyDeprecationWarning)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +59,7 @@ def _cached_system_platform():
 def _get_default_mission():
     """Build (once per process) a ``MastMissions`` object from ``MAST_API_TOKEN``."""
     from astroquery.mast import MastMissions
+
     mission = MastMissions(mission="roman")
     token = os.environ.get("MAST_API_TOKEN")
     if token:
@@ -102,6 +107,7 @@ def _open_asdf(file_name, mission=None, platform=None):
         detection (which may probe the network) runs only once.
     """
     from asdf.exceptions import AsdfWarning
+
     warnings.filterwarnings("ignore", category=AsdfWarning)
 
     if platform is None:
@@ -149,6 +155,7 @@ def open_parquet(filename, token):
         Catalog contents.  A single DataFrame when *filename* is a string;
         a list of DataFrames when *filename* is a list.
     """
+
     def _fetch_one(fname):
         resp = requests.get(
             f"https://mast.stsci.edu/search/roman/api/v0.1/retrieve_product?product_name={fname}",
