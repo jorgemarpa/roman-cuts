@@ -122,50 +122,81 @@ The extracted time-series data cube and associated WCS metadata are serialized i
 
 ---
 
-### 2. Roman Commissioning & Science Data (`roman_cuts.com`)
+### 2. Roman Commissioning & Real Science Data (`roman_cuts.com`)
 
-The `com` module provides high-performance data access, archive queries via MAST, direct GWCS projections, and parallel cutout extraction for calibrated Roman L2 products.
+The `com` module provides MAST archive queries, S3/cloud and local ASDF data access, direct GWCS projections, and parallel cutout extraction for calibrated Roman Level-2 (`_cal.asdf`) products.
+
+#### Roman Filename Hierarchy
+Roman product filenames encode the full observing hierarchy:
+`r{PPPPP}{CC}{AAA}{SSS}{OOO}{VVV}_{eeee}_{wfiss}_{filter}_{suffix}`
+(`PPPPP` = program ID, `CC` = execution plan, `AAA` = pass, `SSS` = segment, `OOO` = observation/field ID, `VVV` = visit/dither, `wfiss` = detector `wfi01`–`wfi18`).
 
 #### Querying MAST and Extracting Cutouts in Python
 
 ```python
-from roman_cuts.com import query_mast_files, make_cutout, run_cutout_pipeline
+from astroquery.mast import MastMissions, Observations
+from roman_cuts.com import make_cutout, query_mast_files, run_cutout_pipeline, save_to_asdf
 
-# Step 1: Query calibrated L2 files for a Roman observing program from MAST
-files_df = query_mast_files(
-    program="00234",          # Roman commissioning program ID
-    file_type="cal",          # Calibrated exposure products
-    sca=2,                    # Optional: filter by Sensor Chip Assembly (1-18)
+# Optional: enable MAST S3 cloud access
+mission = MastMissions(mission="roman")
+Observations.enable_cloud_dataset()
+
+# Step 1: Query calibrated L2 files for a Roman program from MAST
+products, mission = query_mast_files(
+    program_id=1055,          # Roman program ID
+    detector=2,               # WFI detector (1-18 or 'WFI02')
+    filter_name="F146",       # Optical element
+    file_type="l2",           # Calibrated rate images (_cal.asdf)
+    execution_plan=1,         # Execution plan number
+    mission=mission,
 )
 
-# Step 2: Extract cutouts across the queried exposures in parallel
-cutouts, metadata = make_cutout(
-    file_list=files_df["uri"].tolist(),
-    ra=268.5112,
-    dec=-29.2447,
-    size=25,
-    parallel=True,
-    max_workers=4,
+# Step 2: Extract cutout cubes across exposures in parallel
+# Works with MAST product filenames, s3:// URIs, or local _cal.asdf paths
+cutout_cubes, metadatas, gwcsss = make_cutout(
+    products["filename"].tolist(),
+    ra=250.3565,
+    dec=36.4925,
+    size=(25, 25),
+    mission=mission,
+    lite=False,               # Returns [flx, err, dq, dumo]
+    n_workers=8,
+    backend="thread",
 )
 
-# Step 3: Or execute the end-to-end pipeline and serialize directly to ASDF
+# Step 3: Or run the end-to-end pipeline and save per-target ASDF files
 run_cutout_pipeline(
-    ra=268.5112,
-    dec=-29.2447,
-    size=25,
-    program="00234",
-    output="target_com_cutouts.asdf",
+    ra=250.3565,
+    dec=36.4925,
+    program_id=1055,
+    detector=2,
+    filter_name="F146",
+    cutout_size=25,
+    execution_plan=1,
+    output_path="./cutouts",
 )
 ```
 
 #### Command-Line Interface
 
-`roman-cuts` includes a dedicated CLI command for batch cutout extraction from Roman commissioning files:
+`roman-cuts` includes a dedicated CLI command for cutout extraction from Roman commissioning and science observations:
 
 ```bash
-# Query MAST and build an ASDF cutout file from the command line
-roman-com-cutout --ra 268.5112 --dec -29.2447 --size 25 --program 00234 --output target_cutout.asdf
+roman-com-cutout \
+    --ra 250.3565 --dec 36.4925 \
+    --program-id 1055 --detector 2 --filter F146 \
+    --execution-plan 1 --cutout-size 25 \
+    --output-path ./cutouts
 ```
+
+---
+
+## Tutorials
+
+Step-by-step Jupyter notebook walkthroughs are available in [`docs/`](./):
+
+- [Simulation Walkthrough (`tutorial-sim.ipynb`)](./tutorial-sim.ipynb) — Extracting cutouts from simulated `RImTimSim` FITS exposures.
+- [Commissioning & Real Data Walkthrough (`tutorial-com.ipynb`)](./tutorial-com.ipynb) — Querying MAST L2 exposures, extracting multi-target cutout cubes in parallel, and saving ASDF products.
 
 ---
 

@@ -4,7 +4,10 @@ roman_cutouts.query
 MAST archive query helpers for Roman WFI data products.
 """
 import logging
+import numbers
 import os
+import time
+from astropy.table import vstack
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +49,8 @@ def query_mast_files(
     observation=None,
     visit=None,
     mission=None,
+    limit=None,
+    page_size=50,
 ):
     """
     Query the MAST archive for Roman WFI files at a specific sky field.
@@ -149,7 +154,46 @@ def query_mast_files(
     if visit is not None:
         criteria["visit"] = int(visit)
 
-    results = mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS)
+    if limit is not None:
+        results = mission.query_criteria(
+            **criteria, select_cols=QUERY_COLUMNS, limit=int(limit)
+        )
+    else:
+        total = None
+        try:
+            cnt = mission.query_criteria(**criteria, count_only=True)
+            if isinstance(cnt, numbers.Integral):
+                total = int(cnt)
+        except Exception:
+            total = None
+
+        if total is not None and total == 0:
+            results = mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS, limit=1)
+        elif total is not None and total > int(page_size):
+            pages = []
+            step = max(1, int(page_size))
+            for offset in range(0, total, step):
+                last_exc = None
+                for attempt in range(3):
+                    try:
+                        page = mission.query_criteria(
+                            **criteria,
+                            select_cols=QUERY_COLUMNS,
+                            limit=step,
+                            offset=offset,
+                        )
+                        pages.append(page)
+                        last_exc = None
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        if attempt < 2:
+                            time.sleep(1.5 * (attempt + 1))
+                if last_exc is not None:
+                    raise last_exc
+            results = vstack(pages, metadata_conflicts="silent") if pages else mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS, limit=1)
+        else:
+            results = mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS)
 
     if len(results) == 0:
         logger.warning(
@@ -163,7 +207,11 @@ def query_mast_files(
         len(results), program_id, detector_norm, filter_norm, file_type.upper(),
     )
 
-    product_list = mission.get_unique_product_list(results)
+    prod_batch = max(1, min(50, int(page_size)))
+    try:
+        product_list = mission.get_unique_product_list(results, batch_size=prod_batch)
+    except TypeError:
+        product_list = mission.get_unique_product_list(results)
     products = mission.filter_products(
         product_list, file_suffix=level_info["file_suffix"]
     )

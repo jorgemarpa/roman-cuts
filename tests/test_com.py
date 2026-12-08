@@ -55,6 +55,42 @@ def test_detect_platform_env_override(monkeypatch):
     assert _detect_platform() == "standalone"
 
 
+def test_query_mast_files_pagination_and_limit():
+    """query_mast_files paginates with offset/limit when total > page_size."""
+    from astropy.table import Table
+
+    class FakeMission:
+        def __init__(self):
+            self.calls = []
+
+        def query_criteria(self, **kwargs):
+            self.calls.append(kwargs)
+            if kwargs.get("count_only"):
+                return 5
+            offset = int(kwargs.get("offset", 0))
+            limit = int(kwargs.get("limit", 5))
+            datasets = [f"ds_{i:02d}" for i in range(offset, min(5, offset + limit))]
+            return Table({"dataset": datasets})
+
+        def get_unique_product_list(self, results):
+            return Table({"dataset": results["dataset"], "filename": [f"{d}_cal.asdf" for d in results["dataset"]]})
+
+        def filter_products(self, prod_list, file_suffix="_cal"):
+            return prod_list
+
+    m = FakeMission()
+    prods, _ = query_mast_files(1055, 2, "F146", file_type="l2", mission=m, page_size=2)
+    assert len(prods) == 5
+    offsets = [c["offset"] for c in m.calls if "offset" in c]
+    assert offsets == [0, 2, 4]
+
+    m2 = FakeMission()
+    prods2, _ = query_mast_files(1055, 2, "F146", file_type="l2", mission=m2, limit=3)
+    assert len(prods2) == 3
+    assert len(m2.calls) == 1
+    assert m2.calls[0]["limit"] == 3
+
+
 @pytest.mark.integration
 def test_query_mast_files_live():
     """Live MAST query — requires MAST_API_TOKEN in the environment."""
