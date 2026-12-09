@@ -68,7 +68,13 @@ def _save_one(cutout_cube, metadata, gwcss, filename):
     meta_dict["df_index"] = metadata.index.to_numpy()
     # meta_serial = prepare_dict_for_asdf(meta_dict)
 
-    if cutout_cube.ndim == 4:
+    if isinstance(cutout_cube, (list, tuple)):
+        data = cutout_cube[0]
+        has_all = len(cutout_cube) >= 4
+        err = cutout_cube[1] if has_all else None
+        dq = cutout_cube[2] if has_all else None
+        dumo = cutout_cube[3] if has_all else None
+    elif cutout_cube.ndim == 4:
         data = cutout_cube[0]
         has_all = cutout_cube.shape[0] >= 4
         err = cutout_cube[1] if has_all else None
@@ -81,7 +87,7 @@ def _save_one(cutout_cube, metadata, gwcss, filename):
         dumo = None
     else:
         raise ValueError(
-            f"cutout_cube must be 3-D or 4-D, got {cutout_cube.ndim}-D."
+            f"cutout_cube must be a tuple of 3-D planes or 3-D/4-D ndarray, got {cutout_cube.ndim}-D."
         )
 
     tree = {
@@ -143,7 +149,7 @@ def save_to_asdf(cutout_cube, metadata, gwcss, filename=None, n_workers=8):
     list of str
         The paths written, one per target.
     """
-    if isinstance(cutout_cube, (list, tuple)):
+    if isinstance(metadata, (list, tuple)):
         cubes, metas, gwcsss = list(cutout_cube), list(metadata), list(gwcss)
     else:
         cubes, metas, gwcsss = [cutout_cube], [metadata], [gwcss]
