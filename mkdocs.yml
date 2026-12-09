@@ -6,6 +6,7 @@ nav:
       - "Commissioning (roman_cuts.com)": com.md
   - Tutorials:
       - "Simulation walkthrough": tutorial-sim.ipynb
+      - "Commissioning & real data walkthrough": tutorial-com.ipynb
 
 extra:
   social:

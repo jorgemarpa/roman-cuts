@@ -15,7 +15,7 @@ from .pipeline import run_cutout_pipeline
 def build_parser():
     """Return the argument parser (separated so tests can reuse it)."""
     parser = argparse.ArgumentParser(
-        prog="roman-make-cutout",
+        prog="roman-com-cutout",
         description=(
             "Query MAST for Roman WFI exposures and extract sky cutout cubes. "
             "Observation hierarchy flags (--execution-plan … --visit) narrow the "

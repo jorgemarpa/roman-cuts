@@ -99,6 +99,9 @@ def _save_one(cutout_cube, metadata, gwcss, filename):
             "quality": np.zeros(len(metadata), dtype=np.int16),
         }
     }
+    parent = os.path.dirname(os.fspath(filename))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     asdf.AsdfFile(tree).write_to(filename)
     logger.info("Wrote %s", filename)
 
@@ -260,6 +263,7 @@ def run_cutout_pipeline(
         observation=observation,
         visit=visit,
         mission=mission,
+        limit=max_files,
     )
 
     if len(products) == 0:
