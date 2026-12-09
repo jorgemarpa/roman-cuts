@@ -6,6 +6,8 @@ Pixel cutout extraction from Roman WFI L2 ASDF files using GWCS.
 
 import logging
 import multiprocessing as mp
+import re
+import traceback
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 import numpy as np
@@ -147,6 +149,12 @@ def _extract_file(idx, fname, ras, decs, sizes, lite, verbose, platform, mission
             obs_node, instr_node = meta["observation"], meta["instrument"]
             base_row |= {k: obs_node[k] for k in _KEEP_OBS if k in obs_node}
             base_row |= {k: instr_node[k] for k in _KEEP_INSTR if k in instr_node}
+            phot_node = meta.get("photometry")
+            if phot_node:
+                base_row |= {
+                    k: v.item() if isinstance(v, np.generic) else v
+                    for k, v in phot_node.items()
+                }
             base_row["mid_time"] = mid_t
 
             # Sky → detector pixels for every target in one vectorised call
@@ -193,19 +201,22 @@ def _extract_file(idx, fname, ras, decs, sizes, lite, verbose, platform, mission
                 )
 
                 if is_full:
-                    flx_data = np.copy(roman["data"][yslice, xslice])
+                    flx_data = np.asarray(roman["data"][yslice, xslice]).copy()
                     entry = {"flx": flx_data, "err": None, "dq": None, "dumo": None}
                     if not lite:
                         for key in ("err", "dq", "dumo"):
-                            entry[key] = np.copy(roman[key][yslice, xslice])
+                            entry[key] = np.asarray(roman[key][yslice, xslice]).copy()
                 else:
-                    flx_data = np.full(size, np.nan, dtype=float)
-                    flx_data[c_yslice, c_xslice] = roman["data"][yslice, xslice]
+                    src_flx = np.asarray(roman["data"][yslice, xslice])
+                    flx_data = np.full(size, np.nan, dtype=src_flx.dtype)
+                    flx_data[c_yslice, c_xslice] = src_flx
                     entry = {"flx": flx_data, "err": None, "dq": None, "dumo": None}
                     if not lite:
                         for key in ("err", "dq", "dumo"):
-                            plane_data = np.full(size, np.nan, dtype=float)
-                            plane_data[c_yslice, c_xslice] = roman[key][yslice, xslice]
+                            src_plane = np.asarray(roman[key][yslice, xslice])
+                            fill_val = 1 if np.issubdtype(src_plane.dtype, np.integer) else np.nan
+                            plane_data = np.full(size, fill_val, dtype=src_plane.dtype)
+                            plane_data[c_yslice, c_xslice] = src_plane
                             entry[key] = plane_data
 
                 entry["gwcs"] = HighLevelWCSWrapper(
@@ -233,7 +244,8 @@ def _extract_file(idx, fname, ras, decs, sizes, lite, verbose, platform, mission
     except Exception:
         if strict:
             raise
-        logger.exception("Failed to extract cutouts from %s; filling with NaN.", fname)
+        tb = re.sub(r"\?X-Amz-[^\s'\"]+", "?X-Amz-<REDACTED>", traceback.format_exc())
+        logger.error("Failed to extract cutouts from %s; filling with NaN.\n%s", fname, tb)
         return {
             "idx": idx,
             "mid_jd": np.nan,
@@ -302,9 +314,14 @@ def make_cutout(
 
     Returns
     -------
-    cutout_cubes : list of ndarray
-        One per target, shape ``(n_types, n_files, ny, nx)`` where the first
-        axis is ``[data, err, dq, dumo]`` (``n_types=4``, or 1 if *lite*).
+    cutout_cubes : list of tuple of ndarray
+        One tuple per target: ``(data, err, dq, dumo)`` when *lite* is *False*
+        (or ``(data,)`` when *lite* is *True*). Each element is a 3-D array
+        of shape ``(n_files, ny, nx)`` preserving the source ASDF plane's
+        native dtype (e.g., ``float32`` or ``float64`` for ``data``,
+        ``float16`` for ``err`` and ``dumo``, ``uint32`` for ``dq``).
+        Out-of-bounds entries are filled with ``NaN`` (float planes) or ``1``
+        (``uint32`` ``dq`` ``DO_NOT_USE`` bit).
     metadatas : list of `~pandas.DataFrame`
         One per target, ``n_files`` rows with exposure, observation and
         instrument columns, ``mid_time``, ``ra_target``, ``dec_target`` and
@@ -368,21 +385,34 @@ def make_cutout(
         key=lambda i: (np.isnan(mid_jd[i]), 0.0 if np.isnan(mid_jd[i]) else mid_jd[i], i),
     )
 
-    n_types = 1 if lite else 4
+    _DEFAULT_DTYPES = {
+        "flx": np.float32,
+        "err": np.float16,
+        "dq": np.uint32,
+        "dumo": np.float16,
+    }
     planes = ("flx",) if lite else ("flx", "err", "dq", "dumo")
     cutout_cubes, metadatas, gwcsss = [], [], []
     for t in range(n_targets):
         ny, nx = sizes[t]
-        cube = np.full((n_types, n_files, ny, nx), np.nan)
+        plane_arrays = []
+        for name in planes:
+            plane_dtype = next(
+                (results[i]["targets"][t][name].dtype for i in order if results[i]["targets"][t][name] is not None),
+                _DEFAULT_DTYPES[name],
+            )
+            fill_val = 1 if np.issubdtype(plane_dtype, np.integer) else np.nan
+            plane_arrays.append(np.full((n_files, ny, nx), fill_val, dtype=plane_dtype))
+
         rows, gwcss = [], []
         for k, i in enumerate(order):
             entry = results[i]["targets"][t]
             for p, name in enumerate(planes):
                 if entry[name] is not None:
-                    cube[p, k] = entry[name]
+                    plane_arrays[p][k] = entry[name]
             rows.append(entry["row"])
             gwcss.append(entry["gwcs"])
-        cutout_cubes.append(cube)
+        cutout_cubes.append(tuple(plane_arrays))
         metadatas.append(pd.DataFrame.from_records(rows))
         gwcsss.append(gwcss)
 

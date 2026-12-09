@@ -88,8 +88,9 @@ def test_cutout_equivalence_and_geometry(mock_asdf_files):
     meta_center = metas[0]
     gwcs_center = gwcsss[0]
 
-    assert cube_center.shape == (4, 4, 20, 20)
-    assert not np.any(np.isnan(cube_center))  # fully enclosed, no NaNs
+    assert len(cube_center) == 4
+    assert all(p.shape == (4, 20, 20) for p in cube_center)
+    assert not np.any(np.isnan(cube_center[0]))  # fully enclosed, no NaNs
     assert np.all(meta_center["in_bounds"])
 
     # Check geometry fields
@@ -113,15 +114,15 @@ def test_cutout_equivalence_and_geometry(mock_asdf_files):
     # Check edge target (partial overlap)
     cube_edge = cubes[1]
     meta_edge = metas[1]
-    assert np.any(np.isnan(cube_edge))  # Has NaN padding at boundary
-    assert np.any(~np.isnan(cube_edge))  # But has valid data pixels
+    assert np.any(np.isnan(cube_edge[0]))  # Has NaN padding at boundary
+    assert np.any(~np.isnan(cube_edge[0]))  # But has valid data pixels
     assert np.all(meta_edge["in_bounds"])
 
     # Check out-of-bounds target
     cube_oob = cubes[2]
     meta_oob = metas[2]
     gwcs_oob = gwcsss[2]
-    assert np.all(np.isnan(cube_oob))
+    assert np.all(np.isnan(cube_oob[0]))
     assert not np.any(meta_oob["in_bounds"])
     assert all(g is None for g in gwcs_oob)
 

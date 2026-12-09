@@ -159,7 +159,7 @@ cutout_cubes, metadatas, gwcsss = make_cutout(
     dec=36.4925,
     size=(25, 25),
     mission=mission,
-    lite=False,               # Returns [flx, err, dq, dumo]
+    lite=False,               # Returns (flx, err, dq, dumo) tuple with native dtypes (f32, f16, u32, f16)
     n_workers=8,
     backend="thread",
 )

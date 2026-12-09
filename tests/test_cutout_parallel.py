@@ -63,12 +63,12 @@ def files(tmp_path_factory):
 
 
 def _check_sorted(cube, meta, gwcss, n_files):
-    assert cube.shape[1] == n_files
+    assert cube[0].shape[0] == n_files
     assert len(meta) == n_files and len(gwcss) == n_files
     mjd = np.array([t.mjd for t in meta["mid_time"]])
     assert np.all(np.diff(mjd) > 0)
     # data plane value encodes the time of the file it came from
-    np.testing.assert_allclose(cube[0, :, 0, 0], 10.0 * (mjd - 60000))
+    np.testing.assert_allclose(cube[0][:, 0, 0], 10.0 * (mjd - 60000))
 
 
 @pytest.mark.parametrize("backend", ["thread", "process"])
@@ -78,13 +78,15 @@ def test_sorted_and_aligned(files, backend, n_workers):
         files, RA0, DEC0, size=(6, 8), n_workers=n_workers, backend=backend
     )
     assert len(cubes) == len(metas) == len(gwcsss) == 1
-    assert cubes[0].shape == (4, 4, 6, 8)
+    assert len(cubes[0]) == 4
+    assert all(p.shape == (4, 6, 8) for p in cubes[0])
     _check_sorted(cubes[0], metas[0], gwcsss[0], 4)
 
 
 def test_single_file_keeps_dims(files):
     cubes, metas, gwcsss = make_cutout(files[0], RA0, DEC0, size=5)
-    assert cubes[0].shape == (4, 1, 5, 5)
+    assert len(cubes[0]) == 4
+    assert all(p.shape == (1, 5, 5) for p in cubes[0])
     assert len(metas[0]) == 1 and len(gwcsss[0]) == 1
 
 
@@ -94,8 +96,9 @@ def test_multi_target_sizes_and_oob(files):
     cubes, metas, gwcsss = make_cutout(
         files, ras, decs, size=[(4, 4), (6, 5), 3], n_workers=2, lite=True
     )
-    assert [c.shape for c in cubes] == [(1, 4, 4, 4), (1, 4, 6, 5), (1, 4, 3, 3)]
-    assert np.all(np.isnan(cubes[1]))
+    assert [c[0].shape for c in cubes] == [(4, 4, 4), (4, 6, 5), (4, 3, 3)]
+    assert all(len(c) == 1 for c in cubes)
+    assert np.all(np.isnan(cubes[1][0]))
     assert all(g is None for g in gwcsss[1])
     assert len(metas[1]) == 4
     assert not metas[1]["in_bounds"].any()
@@ -103,9 +106,9 @@ def test_multi_target_sizes_and_oob(files):
     # in-bounds targets match single-target calls
     for t in (0, 2):
         ref, _, _ = make_cutout(
-            files, ras[t], decs[t], size=cubes[t].shape[2:], lite=True
+            files, ras[t], decs[t], size=cubes[t][0].shape[1:], lite=True
         )
-        np.testing.assert_array_equal(cubes[t], ref[0])
+        np.testing.assert_array_equal(cubes[t][0], ref[0][0])
         _check_sorted(cubes[t], metas[t], gwcsss[t], 4)
 
 
@@ -121,7 +124,9 @@ def test_size_normalization_errors():
 def test_failed_file_is_nan_and_last(files, tmp_path):
     bad = str(tmp_path / "missing.asdf")
     cubes, metas, _ = make_cutout([bad] + files, RA0, DEC0, size=4, n_workers=2)
-    assert cubes[0].shape == (4, 5, 4, 4)
-    assert np.all(np.isnan(cubes[0][:, -1]))
+    assert len(cubes[0]) == 4
+    assert all(p.shape == (5, 4, 4) for p in cubes[0])
+    assert np.all(np.isnan(cubes[0][0][-1]))
+    assert np.all(cubes[0][2][-1] == 1)
     with pytest.raises(Exception):
         make_cutout([bad], RA0, DEC0, size=4, strict=True)
