@@ -154,8 +154,19 @@ def query_mast_files(
     if visit is not None:
         criteria["visit"] = int(visit)
 
+    def _query_once(**kwargs):
+        last_exc = None
+        for attempt in range(3):
+            try:
+                return mission.query_criteria(**kwargs)
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 2:
+                    time.sleep(1.5 * (attempt + 1))
+        raise last_exc
+
     if limit is not None:
-        results = mission.query_criteria(
+        results = _query_once(
             **criteria, select_cols=QUERY_COLUMNS, limit=int(limit)
         )
     else:
@@ -168,32 +179,22 @@ def query_mast_files(
             total = None
 
         if total is not None and total == 0:
-            results = mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS, limit=1)
+            results = _query_once(**criteria, select_cols=QUERY_COLUMNS, limit=1)
         elif total is not None and total > int(page_size):
             pages = []
             step = max(1, int(page_size))
             for offset in range(0, total, step):
-                last_exc = None
-                for attempt in range(3):
-                    try:
-                        page = mission.query_criteria(
-                            **criteria,
-                            select_cols=QUERY_COLUMNS,
-                            limit=step,
-                            offset=offset,
-                        )
-                        pages.append(page)
-                        last_exc = None
-                        break
-                    except Exception as exc:
-                        last_exc = exc
-                        if attempt < 2:
-                            time.sleep(1.5 * (attempt + 1))
-                if last_exc is not None:
-                    raise last_exc
-            results = vstack(pages, metadata_conflicts="silent") if pages else mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS, limit=1)
+                pages.append(
+                    _query_once(
+                        **criteria,
+                        select_cols=QUERY_COLUMNS,
+                        limit=step,
+                        offset=offset,
+                    )
+                )
+            results = vstack(pages, metadata_conflicts="silent") if pages else _query_once(**criteria, select_cols=QUERY_COLUMNS, limit=1)
         else:
-            results = mission.query_criteria(**criteria, select_cols=QUERY_COLUMNS)
+            results = _query_once(**criteria, select_cols=QUERY_COLUMNS)
 
     if len(results) == 0:
         logger.warning(

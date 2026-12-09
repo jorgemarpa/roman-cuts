@@ -186,7 +186,7 @@ roman-com-cutout \
     --ra 250.3565 --dec 36.4925 \
     --program-id 1055 --detector 2 --filter F146 \
     --execution-plan 1 --cutout-size 25 \
-    --output-path ./cutouts
+    --max-files 10 --output-path ./cutouts
 ```
 
 ---
