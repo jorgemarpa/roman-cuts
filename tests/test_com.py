@@ -105,10 +105,12 @@ def test_query_mast_files_live():
 def test_cli_readme_example_creates_output_dir(tmp_path, monkeypatch):
     """CLI entrypoint parses README flags, forwards limit=max_files, and creates --output-path."""
     import sys
+
     import numpy as np
     import pandas as pd
     from astropy.table import Table
     from astropy.time import Time
+
     import roman_cuts.com.cli as cli_mod
     import roman_cuts.com.pipeline as pipe_mod
 

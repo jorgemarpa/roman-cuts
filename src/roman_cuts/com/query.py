@@ -7,6 +7,7 @@ import logging
 import numbers
 import os
 import time
+
 from astropy.table import vstack
 
 logger = logging.getLogger(__name__)
