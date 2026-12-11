@@ -73,6 +73,11 @@ def _get_s3fs(anon):
     return s3fs.S3FileSystem(anon=anon)
 
 
+def build_stpubdata_s3_uri(filename, pid):
+    """Build the public AWS Open Data S3 URI for a Roman L2 product."""
+    return f"s3://stpubdata/roman/public/{int(pid)}/L2/{os.path.basename(str(filename))}"
+
+
 @contextmanager
 def _open_asdf(file_name, mission=None, platform=None):
     """
@@ -113,19 +118,21 @@ def _open_asdf(file_name, mission=None, platform=None):
     if platform is None:
         platform = _detect_platform()
 
-    if mission is not None or platform == "rrn":
-        # RRN: restricted data via the MAST streaming API
+    if str(file_name).startswith("s3://"):
+        # Public AWS Open Data (stpubdata) uses anonymous access; private buckets use SMDC IAM role
+        is_public_stpubdata = str(file_name).startswith("s3://stpubdata/")
+        anon = True if is_public_stpubdata else (platform != "smdc")
+        fs = _get_s3fs(anon)
+        with fs.open(file_name, "rb") as f:
+            with asdf.open(f, lazy_load=True) as af:
+                yield af
+
+    elif mission is not None or platform == "rrn":
+        # RRN / standalone remote: restricted data via the MAST streaming API
         if mission is None:
             mission = _get_default_mission()
         product = mission.read_product(file_name)
         yield product
-
-    elif str(file_name).startswith("s3://"):
-        # SMDC: IAM role credentials; standalone: public S3
-        fs = _get_s3fs(platform != "smdc")
-        with fs.open(file_name, "rb") as f:
-            with asdf.open(f, lazy_load=True) as af:
-                yield af
 
     else:
         # Local path — covers both SMDC-mounted S3 and ordinary local files
