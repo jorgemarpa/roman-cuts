@@ -5,6 +5,14 @@ All notable changes to `roman-cuts` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `make_cutout` now includes `calibration_software_name` and `calibration_software_version` (romancal version)
+  in every row of the returned metadata `DataFrame`, read from `roman.meta` of each L2 ASDF file.
+  These fields can be used downstream (e.g. `extract_lightcurve` diagnostic plots) to record which
+  romancal pipeline version processed the input data.
+
 ## [1.0.0] - 2026-11-24
 
 ### Added

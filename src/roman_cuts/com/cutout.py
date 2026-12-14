@@ -40,6 +40,7 @@ _KEEP_EXP = [
 ]
 _KEEP_OBS = ["exposure", "observation", "observation_id", "visit"]
 _KEEP_INSTR = ["detector", "optical_element"]
+_KEEP_META_TOP = ["calibration_software_name", "calibration_software_version"]
 
 
 
@@ -149,6 +150,7 @@ def _extract_file(idx, fname, ras, decs, sizes, lite, verbose, platform, mission
             obs_node, instr_node = meta["observation"], meta["instrument"]
             base_row |= {k: obs_node[k] for k in _KEEP_OBS if k in obs_node}
             base_row |= {k: instr_node[k] for k in _KEEP_INSTR if k in instr_node}
+            base_row |= {k: meta[k] for k in _KEEP_META_TOP if k in meta}
             phot_node = meta.get("photometry")
             if phot_node:
                 base_row |= {
